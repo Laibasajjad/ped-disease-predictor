@@ -1,0 +1,4 @@
+Model,CV macro F1 (mean),CV macro F1 (std),CV accuracy (mean),Best parameters,Candidates tried,Folds,Tuning rows,Final fit (s)
+Logistic Regression,0.9950480399079694,0.001275619177145102,0.9970666666666667,{'clf__C': 10.0},3,5,30000,116.9459845660001
+Decision Tree,0.9929583456580294,0.000453289877779584,0.9953739898253022,"{'min_samples_leaf': 1, 'max_depth': None}",8,5,127756,4.233022837999897
+Random Forest,0.9954662113828325,0.00038359098806792365,0.9972525727088923,"{'min_samples_leaf': 2, 'max_depth': 25}",4,5,127756,15.673928530000012

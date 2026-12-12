@@ -1,0 +1,3 @@
+Selected,Compared with,Errors only selected,Errors only other,McNemar exact p
+Random Forest,Logistic Regression,23,22,1.0
+Random Forest,Decision Tree,30,47,0.06754925145902677

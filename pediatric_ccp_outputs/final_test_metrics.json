@@ -1,0 +1,9 @@
+{
+    "Selected model": "Random Forest",
+    "Accuracy": 0.9971379856290342,
+    "Macro F1": 0.9955835963831723,
+    "Weighted F1": 0.9971114458253116,
+    "Balanced accuracy": 0.9952863813826541,
+    "High-risk recall": 1.0,
+    "High-risk precision": 1.0
+}

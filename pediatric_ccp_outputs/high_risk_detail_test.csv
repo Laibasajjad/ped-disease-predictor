@@ -1,0 +1,7 @@
+Disease,Support,Exact-disease recall,Caught as any high-risk
+Anaphylaxis,625,1.0,1.0
+Bronchiolitis,34,1.0,1.0
+Croup,234,1.0,1.0
+Epiglottitis,598,1.0,1.0
+Pneumonia,606,1.0,1.0
+Whooping cough,39,1.0,1.0

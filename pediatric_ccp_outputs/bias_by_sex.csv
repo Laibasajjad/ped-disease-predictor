@@ -1,0 +1,3 @@
+Group,N,Errors,Classes present,Accuracy,Macro F1 (present classes),High-risk recall
+Sex=F,8446,18,42,0.9978688136395927,0.9965194972607153,1.0
+Sex=M,7976,29,42,0.9963640922768305,0.9945746644655749,1.0

@@ -1,3 +1,4 @@
+import html
 import warnings
 from pathlib import Path
 
@@ -10,80 +11,117 @@ from pediatric_preprocessing import build_features
 APP_DIR = Path(__file__).resolve().parent
 MODEL_PATH = APP_DIR / "pediatric_ccp_final_model.joblib"
 
-# These are not deleted from the model. They are moved out of the routine
-# pediatric evidence form because the wording is adult-oriented, caregiver-
-# oriented, or sensitive for a general 0–12 demonstration interface.
+# Kept in the model, but moved out of the routine pediatric flow (adult-oriented,
+# caregiver-oriented or sensitive wording).
 OPTIONAL_CONTEXT_CODES = {
-    "E_11",   # breastfeeding one of your children (caregiver wording)
-    "E_27",   # sexually transmitted infection history (sensitive history)
-    "E_35",   # regular coffee/tea consumption
-    "E_60",   # regular energy-drink consumption
-    "E_61",   # intravenous drug use
-    "E_62",   # regular stimulant-drug use
-    "E_78",   # excessive alcohol use/addiction
-    "E_79",   # cigarette smoking
-    "E_115",  # unprotected sex with multiple partners
-    "E_141",  # menarche before age 12 (puberty-specific/sensitive)
-    "E_163",  # vaginal discharge (sensitive symptom)
-    "E_167",  # current pregnancy
-    "E_189",  # sexual contact with an HIV-positive partner
-    "E_198",  # working in agriculture (adult-oriented wording)
-    "E_208",  # adult BMI <18.5 threshold; not an age-adjusted pediatric BMI measure
+    "E_11", "E_27", "E_35", "E_60", "E_61", "E_62", "E_78", "E_79",
+    "E_115", "E_141", "E_163", "E_167", "E_189", "E_198", "E_208",
 }
+
+STEPS = ["Child", "Symptoms", "Details"]
 
 st.set_page_config(
     page_title="Pediatric Disease Risk Stratification",
-    page_icon="🧬",
+    page_icon="🩺",
     layout="wide",
 )
 
+# ----------------------------------------------------------------------------
+# Styling: light clinical paper, deep teal as the single accent.
+# ----------------------------------------------------------------------------
 st.markdown("""
 <style>
-.stApp {
-    background: radial-gradient(circle at 12% 0%, #172d50 0%, #0b1425 42%, #070d18 100%);
-    color: #e8eef8;
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Public+Sans:wght@400;500;600&display=swap');
+
+:root {
+  --paper:#F5F6F2; --card:#FFFFFF; --ink:#14211F; --muted:#5E6B68;
+  --line:#DCE2DE; --teal:#0B5D5B; --teal-soft:#E1EFEC; --amber:#FFF4D6;
+  --amber-line:#E7CF8A; --risk:#B4410C; --risk-soft:#FBE8DC;
 }
-.block-container {max-width: 1220px; padding-top: 2rem; padding-bottom: 3rem;}
-.hero {
-    padding: 2rem 2.2rem; border: 1px solid #29466d; border-radius: 22px;
-    background: linear-gradient(120deg, rgba(24,53,91,.96), rgba(12,25,45,.96));
-    margin-bottom: 1.2rem;
+html, body, .stApp, [data-testid="stAppViewContainer"] {
+  background: var(--paper) !important; color: var(--ink);
+  font-family: 'Public Sans', sans-serif;
 }
-.notice {
-    border: 1px solid #806a35; background: rgba(95,71,20,.18);
-    border-radius: 14px; padding: 1rem 1.2rem; color: #f6df9d;
-    margin: 1rem 0;
+[data-testid="stHeader"] {background: transparent;}
+.block-container {max-width: 1080px; padding-top: 1.6rem; padding-bottom: 2rem;}
+h1,h2,h3,h4 {font-family:'Bricolage Grotesque', sans-serif !important; color: var(--ink) !important; letter-spacing:-.01em;}
+p, label, span, li {color: var(--ink);}
+
+.topbar {display:flex; align-items:baseline; justify-content:space-between; margin-bottom:.4rem;}
+.brand {font-family:'Bricolage Grotesque'; font-weight:700; font-size:1.45rem; color:var(--ink);}
+.brand small {font-family:'Public Sans'; font-weight:500; color:var(--muted); font-size:.82rem; margin-left:.7rem;}
+
+.notice {background:var(--amber); border:1px solid var(--amber-line); border-radius:10px;
+  padding:.6rem .9rem; font-size:.84rem; color:#5B4A12; margin:.5rem 0 1.1rem;}
+
+.stepper {display:flex; gap:.5rem; margin:.2rem 0 1.3rem;}
+.stepper div {flex:1; padding:.55rem .8rem; border-radius:10px; border:1px solid var(--line);
+  background:var(--card); color:var(--muted); font-size:.9rem; font-weight:500;}
+.stepper div.on {background:var(--teal); border-color:var(--teal); color:#fff;}
+.stepper div.done {background:var(--teal-soft); border-color:#B7D6D0; color:var(--teal);}
+
+.card {background:var(--card); border:1px solid var(--line); border-radius:14px; padding:1.3rem 1.4rem;}
+.card h3 {margin-top:0;}
+.lead {color:var(--muted); font-size:.95rem; margin:-.3rem 0 1rem;}
+
+.sumhead {font-family:'Bricolage Grotesque'; font-weight:700; font-size:1.02rem; margin-bottom:.5rem;}
+.sumrow {color:var(--muted); font-size:.85rem; margin:.7rem 0 .3rem;}
+.chip {display:inline-block; background:var(--teal-soft); color:var(--teal); border-radius:999px;
+  padding:.18rem .65rem; font-size:.8rem; margin:0 .3rem .3rem 0;}
+.empty {color:var(--muted); font-size:.88rem; font-style:italic;}
+
+.result-main {background:var(--card); border:1px solid var(--line); border-radius:16px; padding:1.6rem 1.8rem;}
+.result-kicker {color:var(--muted); font-size:.88rem;}
+.result-name {font-family:'Bricolage Grotesque'; font-weight:700; font-size:2.1rem; line-height:1.15; margin:.2rem 0 .8rem;}
+.badge {display:inline-block; border-radius:8px; padding:.28rem .7rem; font-size:.85rem; font-weight:600;}
+.badge.high {background:var(--risk-soft); color:var(--risk);}
+.badge.norm {background:var(--teal-soft); color:var(--teal);}
+.bar-row {margin:.85rem 0;}
+.bar-top {display:flex; justify-content:space-between; font-size:.95rem; margin-bottom:.3rem;}
+.bar-track {height:9px; background:#E7ECE9; border-radius:99px; overflow:hidden;}
+.bar-fill {height:100%; background:var(--teal); border-radius:99px;}
+.bar-fill.first {background:var(--teal);} .bar-fill.rest {background:#7FB3AD;}
+
+/* Secondary buttons (Back, Edit answers): white with a teal outline */
+.stButton>button,
+.stButton>button[kind="secondary"],
+button[data-testid="stBaseButton-secondary"] {
+  border-radius:10px; font-weight:600; background:#FFFFFF !important;
+  border:1.5px solid var(--teal) !important; color:var(--teal) !important;
 }
-.panel {
-    background: rgba(13,25,44,.78); border: 1px solid #253955;
-    border-radius: 18px; padding: 1.2rem 1.3rem; margin: .8rem 0;
+.stButton>button p, button[data-testid="stBaseButton-secondary"] p {color:var(--teal) !important;}
+.stButton>button:hover,
+button[data-testid="stBaseButton-secondary"]:hover {
+  background:var(--teal-soft) !important; border-color:var(--teal) !important; color:var(--teal) !important;
 }
-.metric {
-    background: linear-gradient(145deg, #142a48, #101d32);
-    border: 1px solid #29466d; border-radius: 16px; padding: 1rem;
-    min-height: 118px;
+/* Primary buttons: solid teal with white text */
+.stButton>button[kind="primary"],
+button[data-testid="stBaseButton-primary"] {
+  background:var(--teal) !important; border:1.5px solid var(--teal) !important; color:#FFFFFF !important;
 }
-.metric-label {color:#9db2cf; font-size:.82rem; margin-bottom:.45rem;}
-.metric-value {font-size:1.35rem; font-weight:700; color:#f3f7ff;}
-.small-muted {color:#9aabc3; font-size:.86rem;}
-div[data-testid="stExpander"] {
-    border: 1px solid #263c5a; border-radius: 13px; background: rgba(13,25,44,.5);
+.stButton>button[kind="primary"] p, button[data-testid="stBaseButton-primary"] p {color:#FFFFFF !important;}
+.stButton>button[kind="primary"]:hover,
+button[data-testid="stBaseButton-primary"]:hover {
+  background:#094846 !important; border-color:#094846 !important; color:#FFFFFF !important;
 }
-.stButton>button[kind="primary"] {
-    border-radius: 12px; border: 1px solid #3b82f6;
-    background: linear-gradient(90deg,#2563eb,#0ea5e9); font-weight:700;
-}
+div[data-baseweb="select"] > div {border-radius:10px;}
 </style>
 """, unsafe_allow_html=True)
 
+
+# ----------------------------------------------------------------------------
+# Helpers
+# ----------------------------------------------------------------------------
 @st.cache_resource
 def load_artifact():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return joblib.load(MODEL_PATH)
 
+
 def label(meta):
     return meta.get("question_en") or meta.get("name") or "Evidence"
+
 
 def value_options(meta):
     values = meta.get("possible-values") or list((meta.get("value_meaning") or {}).keys())
@@ -91,10 +129,253 @@ def value_options(meta):
     out = []
     for value in values:
         meaning = meanings.get(str(value), {})
-        display = meaning.get("en") or str(value)
-        out.append((str(value), display))
+        out.append((str(value), meaning.get("en") or str(value)))
     return out
 
+
+def init_state():
+    st.session_state.setdefault("step", 0)
+    st.session_state.setdefault("age", 5.0)
+    st.session_state.setdefault("sex", "Female")
+    st.session_state.setdefault("sym", [])
+    st.session_state.setdefault("hist", [])
+    st.session_state.setdefault("ctx", [])
+    st.session_state.setdefault("extra", [])
+    # Widgets on other steps are not rendered, and Streamlit would drop their
+    # values. Re-assigning each key keeps answers when moving between steps.
+    for k in list(st.session_state.keys()):
+        if k.split("_")[0] in {"age", "sex", "sym", "hist", "ctx", "extra", "ans"}:
+            st.session_state[k] = st.session_state[k]
+
+
+def go(step):
+    st.session_state.step = step
+
+
+def reset():
+    for k in list(st.session_state.keys()):
+        del st.session_state[k]
+
+
+def build_catalog(artifact, meta):
+    """Group every model question by how it should be asked."""
+    binary = list(artifact["binary_feature_codes"])
+    routine = [c for c in binary if c not in OPTIONAL_CONTEXT_CODES]
+    context = [c for c in binary if c in OPTIONAL_CONTEXT_CODES]
+    symptoms = [c for c in routine if not meta.get(c, {}).get("is-antecedent")]
+    history = [c for c in routine if meta.get(c, {}).get("is-antecedent")]
+
+    kinds = {}
+    for code in artifact["multi_codes"]:
+        kinds[code] = "multi"
+    for code in artifact["ordinal_codes"]:
+        kinds[code] = "ordinal"
+    for code in artifact["nominal_codes"]:
+        kinds[code] = "nominal"
+    for code in artifact["binary_categorical_codes"]:
+        kinds[code] = "bincat"
+    return symptoms, history, context, kinds
+
+
+def collect_tokens(meta, kinds):
+    ss = st.session_state
+    tokens = list(ss["sym"]) + list(ss["hist"]) + list(ss["ctx"])
+    for code in ss["extra"]:
+        answer = ss.get(f"ans_{code}")
+        if answer is None:
+            continue
+        if kinds[code] == "ordinal":
+            tokens.append(f"{code}_@_{answer}")
+        else:
+            mapping = {d: v for v, d in value_options(meta.get(code, {}))}
+            tokens.append(f"{code}_@_{mapping[answer]}")
+    return tokens
+
+
+def chips(items):
+    if not items:
+        return '<div class="empty">Nothing selected yet</div>'
+    return "".join(f'<span class="chip">{html.escape(i)}</span>' for i in items)
+
+
+def summary_panel(meta, kinds):
+    ss = st.session_state
+    sym = [label(meta.get(c, {})) for c in ss["sym"]]
+    hist = [label(meta.get(c, {})) for c in ss["hist"] + ss["ctx"]]
+    details = [
+        label(meta.get(c, {})) for c in ss["extra"] if ss.get(f"ans_{c}") is not None
+    ]
+    st.markdown(
+        f"""<div class="card">
+        <div class="sumhead">Case so far</div>
+        <div class="sumrow">{ss['age']:g} years · {ss['sex']}</div>
+        <div class="sumrow">Symptoms</div>{chips(sym)}
+        <div class="sumrow">History and risk factors</div>{chips(hist)}
+        <div class="sumrow">Details</div>{chips(details)}
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+
+def nav(back=None, next_label=None, next_to=None, primary_label=None):
+    cols = st.columns([1, 3, 1.4])
+    with cols[0]:
+        if back is not None:
+            st.button("Back", on_click=go, args=(back,), use_container_width=True)
+    with cols[2]:
+        if next_to is not None:
+            st.button(next_label, on_click=go, args=(next_to,), type="primary",
+                      use_container_width=True)
+
+
+# ----------------------------------------------------------------------------
+# Steps
+# ----------------------------------------------------------------------------
+def step_child():
+    st.markdown('<div class="card">', unsafe_allow_html=True)
+    st.markdown("### About the child")
+    st.markdown('<div class="lead">Two quick details to start. Everything else is optional.</div>',
+                unsafe_allow_html=True)
+    c1, c2 = st.columns([3, 2])
+    with c1:
+        st.slider("Age (years)", 0.0, 12.0, step=0.5, key="age")
+    with c2:
+        st.radio("Sex", ["Female", "Male"], horizontal=True, key="sex")
+    st.markdown("</div>", unsafe_allow_html=True)
+    st.write("")
+    nav(next_label="Continue to symptoms", next_to=1)
+
+
+def step_symptoms(meta, symptoms, history, context, kinds):
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.markdown('<div class="card">', unsafe_allow_html=True)
+        st.markdown("### What is going on?")
+        st.markdown('<div class="lead">Type to search, then pick everything that applies. '
+                    'Anything you skip is treated as not present.</div>', unsafe_allow_html=True)
+        fmt = lambda c: label(meta.get(c, {}))
+        st.multiselect(f"Symptoms ({len(symptoms)} available)", symptoms, key="sym",
+                       format_func=fmt, placeholder="Search symptoms, e.g. fever, cough, rash")
+        if history:
+            st.multiselect(f"History and risk factors ({len(history)} available)", history,
+                           key="hist", format_func=fmt,
+                           placeholder="Search history, e.g. asthma, smoke exposure")
+        if context:
+            with st.expander("More context (sensitive or age-specific)"):
+                st.caption("Not part of the routine pediatric flow. Use only in a reviewed synthetic test case.")
+                st.multiselect("Additional context", context, key="ctx", format_func=fmt,
+                               placeholder="Search additional context")
+        st.markdown("</div>", unsafe_allow_html=True)
+    with right:
+        summary_panel(meta, kinds)
+    st.write("")
+    nav(back=0, next_label="Continue to details", next_to=2)
+
+
+def render_detail(code, meta, kinds):
+    m = meta.get(code, {})
+    kind = kinds[code]
+    key = f"ans_{code}"
+    if kind == "ordinal":
+        st.selectbox(label(m), list(range(0, 11)), index=None, key=key,
+                     placeholder="Choose 0 to 10")
+    else:
+        opts = [d for _, d in value_options(m)]
+        st.selectbox(label(m), opts, index=None, key=key, placeholder="Choose an answer")
+
+
+def step_details(meta, symptoms, history, context, kinds):
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.markdown('<div class="card">', unsafe_allow_html=True)
+        st.markdown("### Anything more specific?")
+        st.markdown('<div class="lead">Optional follow-ups such as pain location, intensity or '
+                    'duration. Add only the ones you know.</div>', unsafe_allow_html=True)
+        codes = list(kinds.keys())
+        st.multiselect(f"Add a detail ({len(codes)} available)", codes, key="extra",
+                       format_func=lambda c: label(meta.get(c, {})),
+                       placeholder="Search follow-up questions")
+        for code in st.session_state["extra"]:
+            render_detail(code, meta, kinds)
+        st.markdown("</div>", unsafe_allow_html=True)
+    with right:
+        summary_panel(meta, kinds)
+    st.write("")
+    cols = st.columns([1, 3, 1.4])
+    with cols[0]:
+        st.button("Back", on_click=go, args=(1,), use_container_width=True)
+    with cols[2]:
+        st.button("Run prediction", on_click=go, args=(3,), type="primary",
+                  use_container_width=True)
+
+
+def predict(artifact, meta, kinds):
+    tokens = collect_tokens(meta, kinds)
+    frame = pd.DataFrame([{
+        "AGE": float(st.session_state["age"]),
+        "SEX": "F" if st.session_state["sex"] == "Female" else "M",
+        "EVIDENCES": str(tokens),
+    }])
+    X, unmapped = build_features(frame, artifact["schema"], return_unmapped=True)
+    if unmapped:
+        raise ValueError(f"Unmapped evidence tokens: {unmapped}")
+    if artifact.get("selected_preprocessing_strategy", "").startswith("B:"):
+        for code, median_value in artifact.get("ordinal_medians", {}).items():
+            X.loc[X[code] < 0, code] = median_value
+    probabilities = artifact["model"].predict_proba(X)[0]
+    order = probabilities.argsort()[::-1][:3]
+    return tokens, probabilities, order
+
+
+def step_result(artifact, meta, kinds):
+    try:
+        tokens, probs, order = predict(artifact, meta, kinds)
+    except Exception as exc:
+        st.error(f"Prediction failed: {exc}")
+        st.button("Back to details", on_click=go, args=(2,))
+        return
+
+    top = int(order[0])
+    disease = artifact["class_names"][top]
+    high = disease in artifact["high_risk_diseases"]
+    badge = ('<span class="badge high">High-risk group</span>' if high
+             else '<span class="badge norm">Not in the defined high-risk group</span>')
+
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.markdown(
+            f"""<div class="result-main">
+            <div class="result-kicker">Most likely model output</div>
+            <div class="result-name">{html.escape(disease)}</div>
+            {badge}
+            <div class="result-kicker" style="margin-top:1rem;">
+              Model score {float(probs[top]):.1%} · {len(tokens)} evidence entries used
+            </div></div>""",
+            unsafe_allow_html=True,
+        )
+        st.write("")
+        rows = ""
+        for rank, idx in enumerate(order):
+            name = html.escape(artifact["class_names"][int(idx)])
+            p = float(probs[int(idx)])
+            cls = "first" if rank == 0 else "rest"
+            rows += (f'<div class="bar-row"><div class="bar-top"><span>{name}</span>'
+                     f'<b>{p:.1%}</b></div><div class="bar-track">'
+                     f'<div class="bar-fill {cls}" style="width:{max(p*100, 1):.1f}%"></div></div></div>')
+        st.markdown(f'<div class="card"><div class="sumhead">Top 3 model outputs</div>{rows}</div>',
+                    unsafe_allow_html=True)
+        st.caption("Scores are uncalibrated random-forest vote shares, not clinical probabilities. "
+                   "This is a synthetic-data classification only.")
+    with right:
+        summary_panel(meta, kinds)
+        st.write("")
+        st.button("Edit answers", on_click=go, args=(2,), use_container_width=True)
+        st.button("Start a new case", on_click=reset, type="primary", use_container_width=True)
+
+
+# ----------------------------------------------------------------------------
+# Main
+# ----------------------------------------------------------------------------
 def main():
     if not MODEL_PATH.exists():
         st.error("Model file not found. Keep app.py beside pediatric_ccp_final_model.joblib.")
@@ -102,160 +383,37 @@ def main():
 
     artifact = load_artifact()
     meta = artifact["evidence_metadata"]
-    schema = artifact["schema"]
+    symptoms, history, context, kinds = build_catalog(artifact, meta)
+    init_state()
+    step = st.session_state.step
 
-    st.markdown("""
-    <div class="hero">
-      <div style="letter-spacing:.18em;color:#7dd3fc;font-size:.76rem;font-weight:700;">AI · ACADEMIC PROTOTYPE</div>
-      <h1 style="margin:.65rem 0;color:#f8fbff;">🧬 Pediatric Disease Risk Stratification</h1>
-      <p style="color:#bdcbe0;margin:0;">Synthetic DDXPlus dataset · Random Forest · 42 disease classes</p>
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown(
+        f"""<div class="topbar"><div class="brand">Pediatric Disease Risk Stratification
+        <small>Random Forest · {len(artifact['class_names'])} diseases · synthetic DDXPlus data</small></div></div>
+        <div class="notice"><b>Research use only.</b> Academic demonstration on synthetic data. Not a medical
+        device, diagnosis or triage tool. Do not enter real patient information.</div>""",
+        unsafe_allow_html=True,
+    )
 
-    st.markdown("""
-    <div class="notice"><b>Research-use notice:</b> This is an academic demonstration using synthetic data.
-    It is not a medical device, diagnosis, triage service, or substitute for a qualified healthcare professional.
-    Do not enter real patient information or use the output to make healthcare decisions.</div>
-    """, unsafe_allow_html=True)
+    labels = STEPS + ["Result"]
+    stepper = "".join(
+        f'<div class="{"on" if i == step else "done" if i < step else ""}">{i + 1}. {name}</div>'
+        for i, name in enumerate(labels)
+    )
+    st.markdown(f'<div class="stepper">{stepper}</div>', unsafe_allow_html=True)
 
-    st.caption(f"Loaded model: Random Forest · {len(artifact['class_names'])} disease classes · {len(artifact['feature_names'])} model features")
-    st.markdown('<div class="panel">', unsafe_allow_html=True)
-    st.subheader("1. Demographic information")
-    c1, c2 = st.columns(2)
-    with c1:
-        age = st.number_input("Age (years)", min_value=0.0, max_value=12.0, value=5.0, step=0.5)
-    with c2:
-        sex_label = st.selectbox("Sex", ["Female", "Male"])
-    sex = "F" if sex_label == "Female" else "M"
-    st.markdown('</div>', unsafe_allow_html=True)
+    if step == 0:
+        step_child()
+    elif step == 1:
+        step_symptoms(meta, symptoms, history, context, kinds)
+    elif step == 2:
+        step_details(meta, symptoms, history, context, kinds)
+    else:
+        step_result(artifact, meta, kinds)
 
-    st.markdown('<div class="panel">', unsafe_allow_html=True)
-    st.subheader("2. Symptoms and evidence")
-    st.caption("Only evidence fields supported by the saved model are shown. Leave an item as Not provided if information is unavailable.")
-    st.info("For Yes/No evidence, select Yes only when the evidence is present. In this model, No and Not provided both remain inactive for binary evidence.")
+    st.write("")
+    st.caption("Not clinically validated. Must not be used for diagnosis or triage.")
 
-    binary_codes = list(artifact["binary_feature_codes"])
-    routine_codes = [c for c in binary_codes if c not in OPTIONAL_CONTEXT_CODES]
-    optional_codes = [c for c in binary_codes if c in OPTIONAL_CONTEXT_CODES]
-
-    selected_tokens = []
-
-    def render_binary(codes, prefix):
-        cols = st.columns(2)
-        for i, code in enumerate(codes):
-            question = label(meta.get(code, {}))
-            with cols[i % 2]:
-                answer = st.selectbox(
-                    question,
-                    ["Not provided", "Yes", "No"],
-                    index=0,
-                    key=f"{prefix}_{code}",
-                )
-            if answer == "Yes":
-                selected_tokens.append(code)
-
-    with st.expander(f"Routine pediatric evidence ({len(routine_codes)} questions)", expanded=True):
-        render_binary(routine_codes, "routine")
-
-    with st.expander(f"Additional / sensitive / age-specific context ({len(optional_codes)} questions)", expanded=False):
-        st.caption("These fields are retained in the model schema but are not part of the routine pediatric-facing form. Only use them in an appropriately reviewed synthetic test case.")
-        render_binary(optional_codes, "optional")
-
-    multi_codes = list(artifact["multi_codes"])
-    with st.expander(f"Multiple-choice evidence ({len(multi_codes)} questions)", expanded=True):
-        for code in multi_codes:
-            m = meta.get(code, {})
-            opts = value_options(m)
-            display_to_value = {display: value for value, display in opts}
-            labels = ["Not provided"] + [display for _, display in opts]
-            choice = st.selectbox(label(m), labels, key=f"multi_{code}")
-            if choice != "Not provided":
-                selected_tokens.append(f"{code}_@_{display_to_value[choice]}")
-
-    ordinal_codes = list(artifact["ordinal_codes"])
-    with st.expander(f"Numeric evidence ({len(ordinal_codes)} questions)", expanded=True):
-        st.caption("Values use the dataset's 0–10 scale. The interface does not assign additional clinical meaning.")
-        for code in ordinal_codes:
-            m = meta.get(code, {})
-            choice = st.selectbox(label(m), ["Not provided"] + list(range(0, 11)), key=f"ordinal_{code}")
-            if choice != "Not provided":
-                selected_tokens.append(f"{code}_@_{choice}")
-
-    nominal_codes = list(artifact["nominal_codes"])
-    with st.expander(f"Categorical evidence ({len(nominal_codes)} questions)", expanded=True):
-        for code in nominal_codes:
-            m = meta.get(code, {})
-            opts = value_options(m)
-            display_to_value = {display: value for value, display in opts}
-            choice = st.selectbox(label(m), ["Not provided"] + [d for _, d in opts], key=f"nominal_{code}")
-            if choice != "Not provided":
-                selected_tokens.append(f"{code}_@_{display_to_value[choice]}")
-
-    bincat_codes = list(artifact["binary_categorical_codes"])
-    with st.expander(f"Yes/No categorical evidence ({len(bincat_codes)} questions)", expanded=True):
-        for code in bincat_codes:
-            m = meta.get(code, {})
-            opts = value_options(m)
-            display_to_value = {display: value for value, display in opts}
-            choice = st.selectbox(label(m), ["Not provided"] + [d for _, d in opts], key=f"bincat_{code}")
-            if choice != "Not provided":
-                selected_tokens.append(f"{code}_@_{display_to_value[choice]}")
-    st.markdown('</div>', unsafe_allow_html=True)
-
-    st.caption(f"Evidence entries marked present/selected: {len(selected_tokens)}")
-
-    if st.button("Run model prediction", type="primary", use_container_width=True):
-        try:
-            frame = pd.DataFrame([{
-                "AGE": float(age),
-                "SEX": sex,
-                "EVIDENCES": str(selected_tokens),
-            }])
-            X, unmapped = build_features(frame, schema, return_unmapped=True)
-            if unmapped:
-                st.error(f"Preprocessing found unmapped evidence tokens: {unmapped}")
-                st.stop()
-
-            if artifact.get("selected_preprocessing_strategy", "").startswith("B:"):
-                for code, median_value in artifact.get("ordinal_medians", {}).items():
-                    X.loc[X[code] < 0, code] = median_value
-
-            model = artifact["model"]
-            probabilities = model.predict_proba(X)[0]
-            order = probabilities.argsort()[::-1][:3]
-            predicted_index = int(order[0])
-            disease = artifact["class_names"][predicted_index]
-            risk_group = "HIGH-RISK" if disease in artifact["high_risk_diseases"] else "NOT IN DEFINED HIGH-RISK GROUP"
-            score = float(probabilities[predicted_index])
-
-            st.markdown("### 3. Model output")
-            a, b, c = st.columns(3)
-            with a:
-                st.markdown(f'<div class="metric"><div class="metric-label">Predicted disease</div><div class="metric-value">{disease}</div></div>', unsafe_allow_html=True)
-            with b:
-                st.markdown(f'<div class="metric"><div class="metric-label">Assignment-defined group</div><div class="metric-value">{risk_group}</div></div>', unsafe_allow_html=True)
-            with c:
-                st.markdown(f'<div class="metric"><div class="metric-label">Uncalibrated model score</div><div class="metric-value">{score:.1%}</div></div>', unsafe_allow_html=True)
-
-            st.markdown("#### Top 3 model outputs")
-            for idx in order:
-                name = artifact["class_names"][int(idx)]
-                prob = float(probabilities[int(idx)])
-                st.write(f"**{name}** — {prob:.2%}")
-                st.progress(prob)
-
-            st.caption("Scores are uncalibrated model vote shares, not clinical probabilities. The result is a synthetic-data model classification only.")
-        except Exception as exc:
-            st.error(f"Prediction failed: {exc}")
-
-    with st.expander("About this prototype"):
-        st.write(
-            "The saved Random Forest model was trained on the pediatric subset of the synthetic DDXPlus dataset. "
-            "The interface reuses the saved preprocessing module and the original 907-feature model schema. "
-            "Some adult-oriented, caregiver-oriented, or sensitive questions are moved into an optional section; "
-            "their model features remain in the schema and are simply left inactive unless explicitly selected."
-        )
-        st.write("This prototype has not been clinically validated and must not be used for diagnosis or triage.")
 
 if __name__ == "__main__":
     main()
